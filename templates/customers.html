@@ -1,0 +1,252 @@
+{% extends "base.html" %}
+{% block title %}Customers{% endblock %}
+{% block page_title %}Customer Management{% endblock %}
+
+{% block content %}
+<div class="card">
+    <div class="card-header">
+        <h2 class="card-title"><i class="fas fa-users"></i> Customers</h2>
+        <button class="btn btn-primary" onclick="showAddCustomer()"><i class="fas fa-plus"></i> Add Customer</button>
+    </div>
+    <div class="table-container">
+        <table>
+            <thead>
+                <tr><th>ID</th><th>Name</th><th>Phone</th><th>Credit Limit</th><th>Balance (Utang)</th><th>Available</th><th>Actions</th></tr>
+            </thead>
+            <tbody>
+                {% for customer in customers %}
+                <tr>
+                    <td>{{ customer.id }}</td>
+                    <td><strong>{{ customer.name }}</strong></td>
+                    <td>{{ customer.phone }}</td>
+                    <td>₱{{ "%.2f"|format(customer.credit_limit) }}</td>
+                    <td class="text-{{ 'danger' if customer.balance > 0 else 'success' }}">
+                        <strong>₱{{ "%.2f"|format(customer.balance) }}</strong>
+                        {% if customer.balance > 0 %}
+                        <span class="badge badge-danger" style="margin-left: 5px;">UTANG</span>
+                        {% endif %}
+                    </td>
+                    <td>₱{{ "%.2f"|format(customer.credit_limit - customer.balance) }}</td>
+                    <td style="display: flex; gap: 6px; flex-wrap: wrap;">
+                        <button class="btn btn-sm btn-info" onclick="viewCreditHistory({{ customer.id }}, '{{ customer.name }}')">
+                            <i class="fas fa-history"></i> History
+                        </button>
+                        {% if customer.balance > 0 %}
+                        <button class="btn btn-sm btn-success" onclick="recordPayment({{ customer.id }}, {{ customer.balance }})">
+                            <i class="fas fa-money-bill"></i> Pay
+                        </button>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Add Customer Modal -->
+<div id="addCustomerModal" class="modal" style="display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.7); z-index: 9999; align-items: center; justify-content: center;">
+    <div class="card" style="max-width: 500px; margin: 50px auto;">
+        <h3><i class="fas fa-user-plus"></i> Add New Customer</h3>
+        <form id="addCustomerForm">
+            <div class="form-group"><label>Name</label><input type="text" name="name" class="form-control" required></div>
+            <div class="form-group"><label>Phone</label><input type="text" name="phone" class="form-control" required></div>
+            <div class="form-group"><label>Credit Limit</label><input type="number" name="credit_limit" class="form-control" step="0.01" required></div>
+            <div style="display: flex; gap: 10px; margin-top: 15px;">
+                <button type="submit" class="btn btn-success" style="flex: 1;">Save</button>
+                <button type="button" class="btn btn-secondary" style="flex: 1;" onclick="hideAddCustomer()">Cancel</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Credit / Utang History Modal -->
+<div id="creditHistoryModal" class="modal" style="display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.8); z-index: 9999; align-items: center; justify-content: center;">
+    <div class="card" style="max-width: 700px; width: 95%; margin: 30px auto; max-height: 85vh; overflow-y: auto;">
+        <div class="card-header" style="position: sticky; top: 0; background: var(--secondary-bg); z-index: 1; padding-bottom: 15px;">
+            <h3 id="historyModalTitle" style="display: flex; align-items: center; gap: 10px;">
+                <i class="fas fa-history" style="color: var(--accent-blue);"></i>
+                <span>Credit History</span>
+            </h3>
+            <button class="btn btn-sm btn-secondary" onclick="hideCreditHistory()">
+                <i class="fas fa-times"></i> Close
+            </button>
+        </div>
+
+        <!-- Customer Summary -->
+        <div id="customerSummary" style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 15px; padding: 15px 0; border-bottom: 1px solid var(--border-color); margin-bottom: 15px;">
+            <div style="text-align: center; padding: 10px; background: var(--tertiary-bg); border-radius: 8px;">
+                <div style="font-size: 12px; color: var(--text-muted);">Credit Limit</div>
+                <div id="summaryLimit" style="font-size: 18px; font-weight: bold; color: var(--accent-blue);">₱0.00</div>
+            </div>
+            <div style="text-align: center; padding: 10px; background: var(--tertiary-bg); border-radius: 8px;">
+                <div style="font-size: 12px; color: var(--text-muted);">Total Utang</div>
+                <div id="summaryBalance" style="font-size: 18px; font-weight: bold; color: var(--accent-red);">₱0.00</div>
+            </div>
+            <div style="text-align: center; padding: 10px; background: var(--tertiary-bg); border-radius: 8px;">
+                <div style="font-size: 12px; color: var(--text-muted);">Available</div>
+                <div id="summaryAvailable" style="font-size: 18px; font-weight: bold; color: var(--accent-green);">₱0.00</div>
+            </div>
+        </div>
+
+        <!-- Transactions Table -->
+        <div id="historyTableWrapper">
+            <table id="historyTable" style="width: 100%;">
+                <thead>
+                    <tr>
+                        <th style="width: 160px;"><i class="fas fa-calendar"></i> Date & Time</th>
+                        <th>Description</th>
+                        <th style="width: 100px; text-align: center;">Type</th>
+                        <th style="width: 120px; text-align: right;">Amount</th>
+                    </tr>
+                </thead>
+                <tbody id="historyTableBody">
+                    <tr><td colspan="4" class="text-center text-muted" style="padding: 30px;">
+                        <i class="fas fa-spinner fa-spin"></i> Loading...
+                    </td></tr>
+                </tbody>
+            </table>
+        </div>
+
+        <div style="margin-top: 20px; text-align: right;">
+            <button class="btn btn-info btn-sm" onclick="printCreditHistory()">
+                <i class="fas fa-print"></i> Print History
+            </button>
+        </div>
+    </div>
+</div>
+
+<script>
+function showAddCustomer() { document.getElementById('addCustomerModal').style.display = 'flex'; }
+function hideAddCustomer() { document.getElementById('addCustomerModal').style.display = 'none'; }
+function hideCreditHistory() { document.getElementById('creditHistoryModal').style.display = 'none'; }
+
+document.getElementById('addCustomerForm').addEventListener('submit', async function(e) {
+    e.preventDefault();
+    const formData = new FormData(e.target);
+    const response = await fetch('/api/add-customer', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(Object.fromEntries(formData))
+    });
+    const result = await response.json();
+    alert(result.message);
+    if (result.success) location.reload();
+});
+
+async function recordPayment(customerId, balance) {
+    const amount = prompt(`Enter payment amount (Max: ₱${balance.toFixed(2)}):`);
+    if (amount && parseFloat(amount) > 0) {
+        const response = await fetch(`/api/record-payment/${customerId}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ amount: parseFloat(amount) })
+        });
+        const result = await response.json();
+        alert(result.message);
+        if (result.success) location.reload();
+    }
+}
+
+async function viewCreditHistory(customerId, customerName) {
+    document.getElementById('creditHistoryModal').style.display = 'flex';
+    document.getElementById('historyModalTitle').querySelector('span').textContent = `Credit History — ${customerName}`;
+    document.getElementById('historyTableBody').innerHTML = `
+        <tr><td colspan="4" class="text-center text-muted" style="padding: 30px;">
+            <i class="fas fa-spinner fa-spin"></i> Loading...
+        </td></tr>`;
+
+    try {
+        const response = await fetch(`/api/credit-history/${customerId}`);
+        const result = await response.json();
+
+        if (!result.success) {
+            document.getElementById('historyTableBody').innerHTML = `<tr><td colspan="4" class="text-center text-muted">Failed to load history.</td></tr>`;
+            return;
+        }
+
+        const { customer, transactions } = result;
+
+        document.getElementById('summaryLimit').textContent = '₱' + customer.credit_limit.toFixed(2);
+        document.getElementById('summaryBalance').textContent = '₱' + customer.balance.toFixed(2);
+        document.getElementById('summaryAvailable').textContent = '₱' + (customer.credit_limit - customer.balance).toFixed(2);
+
+        if (transactions.length === 0) {
+            document.getElementById('historyTableBody').innerHTML = `
+                <tr><td colspan="4" class="text-center text-muted" style="padding: 30px;">
+                    <i class="fas fa-inbox"></i> No credit transactions yet.
+                </td></tr>`;
+            return;
+        }
+
+        let html = '';
+        transactions.forEach(t => {
+            const date = new Date(t.date);
+            const dateStr = date.toLocaleDateString('en-PH', { year: 'numeric', month: 'short', day: 'numeric' });
+            const timeStr = date.toLocaleTimeString('en-PH', { hour: '2-digit', minute: '2-digit' });
+            const isDebit = t.type === 'debit';
+
+            html += `
+                <tr>
+                    <td style="font-size: 13px;">
+                        <div style="font-weight: 600;">${dateStr}</div>
+                        <div style="color: var(--text-muted); font-size: 11px;">${timeStr}</div>
+                    </td>
+                    <td style="font-size: 13px;">
+                        ${t.description || '—'}
+                        ${t.sale_id ? `<a href="/api/receipt/${t.sale_id}" target="_blank" style="margin-left: 6px; font-size: 11px; color: var(--accent-blue);"><i class="fas fa-receipt"></i> Receipt</a>` : ''}
+                    </td>
+                    <td style="text-align: center;">
+                        <span class="badge badge-${isDebit ? 'danger' : 'success'}">
+                            ${isDebit ? '<i class="fas fa-arrow-up"></i> UTANG' : '<i class="fas fa-arrow-down"></i> BAYAD'}
+                        </span>
+                    </td>
+                    <td style="text-align: right; font-weight: bold; color: var(--${isDebit ? 'accent-red' : 'accent-green'});">
+                        ${isDebit ? '+' : '-'}₱${t.amount.toFixed(2)}
+                    </td>
+                </tr>`;
+        });
+
+        document.getElementById('historyTableBody').innerHTML = html;
+
+    } catch (err) {
+        document.getElementById('historyTableBody').innerHTML = `<tr><td colspan="4" class="text-center text-danger">Error loading history.</td></tr>`;
+    }
+}
+
+function printCreditHistory() {
+    const title = document.getElementById('historyModalTitle').querySelector('span').textContent;
+    const tableHTML = document.getElementById('historyTable').outerHTML;
+    const limit = document.getElementById('summaryLimit').textContent;
+    const balance = document.getElementById('summaryBalance').textContent;
+    const available = document.getElementById('summaryAvailable').textContent;
+    const win = window.open('', '_blank');
+    win.document.write(`
+        <html><head><title>${title}</title>
+        <style>
+            body { font-family: Arial, sans-serif; padding: 20px; color: #000; }
+            h2 { margin-bottom: 4px; }
+            p { margin: 0 0 15px; font-size: 13px; color: #555; }
+            .summary { display: flex; gap: 20px; margin-bottom: 15px; }
+            .summary div { border: 1px solid #ddd; padding: 10px 20px; border-radius: 6px; text-align: center; }
+            .summary .label { font-size: 11px; color: #888; }
+            .summary .value { font-size: 18px; font-weight: bold; }
+            table { width: 100%; border-collapse: collapse; }
+            th, td { border: 1px solid #ccc; padding: 8px 10px; font-size: 13px; }
+            th { background: #f0f0f0; }
+        </style></head>
+        <body>
+            <h2>${title}</h2>
+            <p>Printed: ${new Date().toLocaleString('en-PH')}</p>
+            <div class="summary">
+                <div><div class="label">Credit Limit</div><div class="value">${limit}</div></div>
+                <div><div class="label">Total Utang</div><div class="value">${balance}</div></div>
+                <div><div class="label">Available</div><div class="value">${available}</div></div>
+            </div>
+            ${tableHTML}
+        </body></html>`);
+    win.document.close();
+    win.print();
+}
+</script>
+{% endblock %}

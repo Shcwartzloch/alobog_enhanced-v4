@@ -1,0 +1,263 @@
+{% extends "base.html" %}
+{% block title %}Income Statement{% endblock %}
+{% block page_title %}Income Statement{% endblock %}
+
+{% block content %}
+<style>
+.cal-trigger { display:flex;align-items:center;padding:9px 14px;background:var(--tertiary-bg);border:1px solid var(--border-color);color:var(--text-primary);border-radius:8px;font-size:13px;cursor:pointer;min-width:200px;user-select:none;transition:border-color .2s; }
+.cal-trigger:hover { border-color:var(--accent-blue-light); }
+.date-picker-group { display:flex;flex-direction:column;gap:4px; }
+.date-picker-group label { font-size:11px;color:var(--text-muted);font-weight:600;text-transform:uppercase;letter-spacing:.5px; }
+</style>
+
+<div class="card">
+    <div class="card-header" style="flex-wrap:wrap;gap:15px;">
+        <h2 class="card-title"><i class="fas fa-chart-line"></i> Income Statement (Profit & Loss)</h2>
+        <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;">
+            <div>
+                <div style="font-size:12px;color:var(--text-muted);font-weight:600;margin-bottom:8px;"><i class="fas fa-calendar-alt" style="color:var(--accent-blue);"></i> Date Range</div>
+                <div style="display:flex;align-items:flex-end;gap:10px;">
+                    <div class="date-picker-group">
+                        <label>From</label>
+                        <div style="position:relative;">
+                            <button id="calFromTrigger" class="cal-trigger"></button>
+                            <input type="hidden" id="dateFrom" value="{{ date_from }}">
+                        </div>
+                    </div>
+                    <div style="padding-bottom:10px;color:var(--text-muted);"><i class="fas fa-arrow-right"></i></div>
+                    <div class="date-picker-group">
+                        <label>To</label>
+                        <div style="position:relative;">
+                            <button id="calToTrigger" class="cal-trigger"></button>
+                            <input type="hidden" id="dateTo" value="{{ date_to }}">
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div style="display:flex;gap:8px;padding-bottom:2px;">
+                <button class="btn btn-primary btn-sm" onclick="applyFilters()"><i class="fas fa-filter"></i> Filter</button>
+                <button class="btn btn-secondary btn-sm" onclick="clearFilters()"><i class="fas fa-times"></i> Clear</button>
+                <button class="btn btn-info btn-sm" onclick="window.print()"><i class="fas fa-print"></i> Print</button>
+            </div>
+        </div>
+    </div>
+
+    {% if date_from or date_to %}
+    <div style="padding:8px 20px;background:rgba(59,130,246,.1);border-bottom:1px solid var(--border-color);font-size:13px;color:var(--accent-blue-light);">
+        <i class="fas fa-filter"></i> Period: <strong>{{ date_from or 'All time' }}</strong> → <strong>{{ date_to or 'present' }}</strong>
+    </div>
+    {% endif %}
+
+    <div class="table-container">
+        <table>
+            <thead><tr><th colspan="2" style="background:var(--tertiary-bg);font-weight:bold;">REVENUES</th></tr></thead>
+            <tbody>
+                {% for revenue in revenues %}
+                <tr><td>{{ revenue.name }}</td><td class="text-success text-right">₱{{ "%.2f"|format(revenue.amount) }}</td></tr>
+                {% endfor %}
+                <tr style="background:var(--tertiary-bg);font-weight:bold;">
+                    <td>Total Revenue</td><td class="text-success text-right">₱{{ "%.2f"|format(total_revenue) }}</td>
+                </tr>
+            </tbody>
+        </table>
+        <table style="margin-top:20px;">
+            <thead><tr><th colspan="2" style="background:var(--tertiary-bg);font-weight:bold;">EXPENSES</th></tr></thead>
+            <tbody>
+                {% for expense in expenses %}
+                <tr><td>{{ expense.name }}</td><td class="text-danger text-right">₱{{ "%.2f"|format(expense.amount) }}</td></tr>
+                {% endfor %}
+                <tr style="background:var(--tertiary-bg);font-weight:bold;">
+                    <td>Total Expenses</td><td class="text-danger text-right">₱{{ "%.2f"|format(total_expenses) }}</td>
+                </tr>
+            </tbody>
+        </table>
+        <table style="margin-top:20px;">
+            <tbody>
+                <tr style="background:linear-gradient(135deg,var(--accent-{{ 'green' if net_income > 0 else 'red' }}),var(--tertiary-bg));font-size:18px;font-weight:bold;">
+                    <td>NET INCOME</td>
+                    <td class="text-{{ 'success' if net_income > 0 else 'danger' }} text-right">₱{{ "%.2f"|format(net_income) }}</td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+// ============================================================================
+// DROPDOWN CALENDAR WIDGET — reusable, dark-theme aware
+// Usage: createCalendar('containerId', 'inputId', onSelectCallback)
+// ============================================================================
+function createCalendar(triggerId, inputId, onChange) {
+    const trigger = document.getElementById(triggerId);
+    const hiddenInput = document.getElementById(inputId);
+    let currentDate = hiddenInput.value ? new Date(hiddenInput.value + 'T00:00:00') : new Date();
+    let selectedDate = hiddenInput.value ? new Date(hiddenInput.value + 'T00:00:00') : null;
+    let isOpen = false;
+
+    const MONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+    const DAYS = ['Su','Mo','Tu','We','Th','Fr','Sa'];
+
+    // Build dropdown panel
+    const panel = document.createElement('div');
+    panel.className = 'cal-panel';
+    panel.style.cssText = `
+        display:none; position:absolute; z-index:10000; background:var(--secondary-bg);
+        border:1px solid var(--border-color); border-radius:12px; padding:16px;
+        box-shadow:var(--shadow-xl); width:300px; margin-top:4px;`;
+    trigger.parentElement.style.position = 'relative';
+    trigger.parentElement.appendChild(panel);
+
+    function render() {
+        const year = currentDate.getFullYear();
+        const month = currentDate.getMonth();
+        const firstDay = new Date(year, month, 1).getDay();
+        const daysInMonth = new Date(year, month + 1, 0).getDate();
+        const today = new Date();
+
+        // Month selector row
+        let monthOptions = MONTHS.map((m, i) =>
+            `<option value="${i}" ${i === month ? 'selected' : ''}>${m}</option>`).join('');
+
+        // Day grid
+        let dayCells = '';
+        for (let i = 0; i < firstDay; i++) dayCells += `<div class="cal-day empty"></div>`;
+        for (let d = 1; d <= daysInMonth; d++) {
+            const isToday = d === today.getDate() && month === today.getMonth() && year === today.getFullYear();
+            const isSel = selectedDate && d === selectedDate.getDate() && month === selectedDate.getMonth() && year === selectedDate.getFullYear();
+            dayCells += `<div class="cal-day${isToday ? ' today' : ''}${isSel ? ' selected' : ''}" data-day="${d}">${d}</div>`;
+        }
+
+        panel.innerHTML = `
+            <div style="display:flex;align-items:center;gap:6px;margin-bottom:12px;">
+                <button class="cal-nav" data-dir="-12" title="Prev Year">«</button>
+                <button class="cal-nav" data-dir="-1" title="Prev Month">‹</button>
+                <select class="cal-month-sel" style="flex:1;padding:6px;background:var(--tertiary-bg);border:1px solid var(--border-color);color:var(--text-primary);border-radius:6px;font-size:13px;">${monthOptions}</select>
+                <input type="number" class="cal-year-inp" value="${year}" min="2000" max="2099"
+                    style="width:70px;padding:6px;background:var(--tertiary-bg);border:1px solid var(--border-color);color:var(--text-primary);border-radius:6px;font-size:13px;text-align:center;">
+                <button class="cal-nav" data-dir="1" title="Next Month">›</button>
+                <button class="cal-nav" data-dir="12" title="Next Year">»</button>
+            </div>
+            <div style="display:grid;grid-template-columns:repeat(7,1fr);gap:2px;margin-bottom:6px;">
+                ${DAYS.map(d=>`<div style="text-align:center;font-size:11px;color:var(--text-muted);font-weight:600;padding:4px 0;">${d}</div>`).join('')}
+                ${dayCells}
+            </div>
+            <div style="display:flex;gap:8px;margin-top:10px;border-top:1px solid var(--border-color);padding-top:10px;">
+                <button class="cal-today-btn" style="flex:1;padding:7px;background:var(--accent-blue);color:#fff;border:none;border-radius:6px;font-size:12px;cursor:pointer;font-weight:600;">Today</button>
+                <button class="cal-clear-btn" style="flex:1;padding:7px;background:var(--tertiary-bg);color:var(--text-secondary);border:1px solid var(--border-color);border-radius:6px;font-size:12px;cursor:pointer;">Clear</button>
+            </div>`;
+
+        // Style day cells
+        panel.querySelectorAll('.cal-day').forEach(cell => {
+            cell.style.cssText = `text-align:center;padding:7px 2px;border-radius:6px;font-size:13px;cursor:pointer;transition:background .15s;`;
+            if (cell.classList.contains('today')) { cell.style.border = '2px solid var(--accent-blue)'; cell.style.fontWeight = '700'; }
+            if (cell.classList.contains('selected')) { cell.style.background = 'var(--accent-blue)'; cell.style.color = '#fff'; cell.style.fontWeight = '700'; }
+            if (cell.classList.contains('empty')) { cell.style.cursor = 'default'; return; }
+            cell.addEventListener('mouseenter', function() { if (!this.classList.contains('selected')) this.style.background = 'var(--tertiary-bg)'; });
+            cell.addEventListener('mouseleave', function() { if (!this.classList.contains('selected')) this.style.background = ''; });
+            cell.addEventListener('click', function() {
+                const day = parseInt(this.dataset.day);
+                selectedDate = new Date(currentDate.getFullYear(), currentDate.getMonth(), day);
+                const fmt = selectedDate.toISOString().split('T')[0];
+                hiddenInput.value = fmt;
+                trigger.innerHTML = `<i class="fas fa-calendar-day" style="color:var(--accent-blue);margin-right:6px;"></i>${MONTHS[selectedDate.getMonth()]} ${day}, ${selectedDate.getFullYear()} <i class="fas fa-chevron-down" style="margin-left:auto;font-size:10px;"></i>`;
+                trigger.style.borderColor = 'var(--accent-blue)';
+                closePanel();
+                if (onChange) onChange(fmt);
+            });
+        });
+
+        // Nav buttons
+        panel.querySelectorAll('.cal-nav').forEach(btn => {
+            btn.style.cssText = `padding:5px 9px;background:var(--tertiary-bg);border:1px solid var(--border-color);color:var(--text-primary);border-radius:6px;cursor:pointer;font-size:14px;`;
+            btn.addEventListener('click', function() {
+                currentDate.setMonth(currentDate.getMonth() + parseInt(this.dataset.dir));
+                render();
+            });
+        });
+
+        // Month dropdown
+        panel.querySelector('.cal-month-sel').addEventListener('change', function() {
+            currentDate.setMonth(parseInt(this.value));
+            render();
+        });
+
+        // Year input
+        panel.querySelector('.cal-year-inp').addEventListener('change', function() {
+            const y = parseInt(this.value);
+            if (y >= 2000 && y <= 2099) { currentDate.setFullYear(y); render(); }
+        });
+        panel.querySelector('.cal-year-inp').addEventListener('keydown', function(e) {
+            if (e.key === 'ArrowUp') { currentDate.setFullYear(currentDate.getFullYear() + 1); render(); }
+            if (e.key === 'ArrowDown') { currentDate.setFullYear(currentDate.getFullYear() - 1); render(); }
+        });
+
+        // Today button
+        panel.querySelector('.cal-today-btn').addEventListener('click', function() {
+            const t = new Date();
+            selectedDate = t;
+            currentDate = new Date(t);
+            const fmt = t.toISOString().split('T')[0];
+            hiddenInput.value = fmt;
+            trigger.innerHTML = `<i class="fas fa-calendar-day" style="color:var(--accent-blue);margin-right:6px;"></i>${MONTHS[t.getMonth()]} ${t.getDate()}, ${t.getFullYear()} <i class="fas fa-chevron-down" style="margin-left:auto;font-size:10px;"></i>`;
+            trigger.style.borderColor = 'var(--accent-blue)';
+            closePanel();
+            if (onChange) onChange(fmt);
+        });
+
+        // Clear button
+        panel.querySelector('.cal-clear-btn').addEventListener('click', function() {
+            selectedDate = null;
+            hiddenInput.value = '';
+            trigger.innerHTML = `<i class="fas fa-calendar" style="margin-right:6px;opacity:.5;"></i><span style="opacity:.5;">Select date</span> <i class="fas fa-chevron-down" style="margin-left:auto;font-size:10px;"></i>`;
+            trigger.style.borderColor = 'var(--border-color)';
+            closePanel();
+            if (onChange) onChange('');
+        });
+    }
+
+    function openPanel() {
+        isOpen = true;
+        panel.style.display = 'block';
+        render();
+    }
+    function closePanel() {
+        isOpen = false;
+        panel.style.display = 'none';
+    }
+
+    trigger.addEventListener('click', function(e) {
+        e.stopPropagation();
+        isOpen ? closePanel() : openPanel();
+    });
+
+    document.addEventListener('click', function(e) {
+        if (!panel.contains(e.target) && e.target !== trigger) closePanel();
+    });
+
+    // Initialize trigger label
+    if (selectedDate) {
+        trigger.innerHTML = `<i class="fas fa-calendar-day" style="color:var(--accent-blue);margin-right:6px;"></i>${MONTHS[selectedDate.getMonth()]} ${selectedDate.getDate()}, ${selectedDate.getFullYear()} <i class="fas fa-chevron-down" style="margin-left:auto;font-size:10px;"></i>`;
+        trigger.style.borderColor = 'var(--accent-blue)';
+    } else {
+        trigger.innerHTML = `<i class="fas fa-calendar" style="margin-right:6px;opacity:.5;"></i><span style="opacity:.5;">Select date</span> <i class="fas fa-chevron-down" style="margin-left:auto;font-size:10px;"></i>`;
+    }
+}
+
+document.addEventListener('DOMContentLoaded', function() {
+    createCalendar('calFromTrigger', 'dateFrom', function(val) {});
+    createCalendar('calToTrigger', 'dateTo', function(val) {});
+});
+
+function applyFilters() {
+    const from = document.getElementById('dateFrom').value;
+    const to = document.getElementById('dateTo').value;
+    const p = new URLSearchParams();
+    if (from) p.set('date_from', from);
+    if (to) p.set('date_to', to);
+    window.location.href = '/income-statement?' + p.toString();
+}
+function clearFilters() { window.location.href = '/income-statement'; }
+</script>
+{% endblock %}

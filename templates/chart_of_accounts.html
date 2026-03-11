@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}Chart of Accounts{% endblock %}
+{% block page_title %}Chart of Accounts{% endblock %}
+
+{% block content %}
+<div class="card">
+    <div class="card-header">
+        <h2 class="card-title"><i class="fas fa-list"></i> Chart of Accounts</h2>
+    </div>
+    <div class="table-container">
+        <table>
+            <thead>
+                <tr><th>Code</th><th>Account Name</th><th>Type</th><th>Balance</th></tr>
+            </thead>
+            <tbody>
+                {% for code, account in accounts.items()|sort %}
+                <tr>
+                    <td><strong>{{ code }}</strong></td>
+                    <td>{{ account.name }}</td>
+                    <td><span class="badge badge-{{ 'info' if account.type == 'asset' else 'warning' if account.type == 'liability' else 'success' if account.type == 'equity' else 'primary' }}">{{ account.type|title }}</span></td>
+                    <td class="text-{{ 'success' if account.balance > 0 else 'danger' if account.balance < 0 else 'muted' }}">₱{{ "%.2f"|format(account.balance) }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}

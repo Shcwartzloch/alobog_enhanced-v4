@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Receipt #{{ sale.id }} - Alobog Store</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+</head>
+<body style="background: #f0f0f0; padding: 20px;">
+    <div style="text-align: center; margin-bottom: 20px;">
+        <button class="btn btn-primary btn-print" onclick="window.print()">
+            <i class="fas fa-print"></i> Print Receipt
+        </button>
+        <button class="btn btn-secondary btn-print" onclick="window.close()">
+            <i class="fas fa-times"></i> Close
+        </button>
+    </div>
+    
+    <div class="receipt-container">
+        <div class="receipt-header">
+            <div class="receipt-logo">
+                <img src="{{ url_for('static', filename='images/logoo.png') }}" alt="Alobog Store" 
+                     onerror="this.style.display='none'">
+            </div>
+            <div class="receipt-store-name">ALOBOG STORE</div>
+            <div class="receipt-store-info">
+                General Merchandise<br>
+                Quezon City, Philippines<br>
+                Tel: 0912-XXX-XXXX
+            </div>
+        </div>
+        
+        <div class="receipt-meta">
+            <div class="receipt-meta-row">
+                <span>Receipt #:</span>
+                <strong>{{ sale.id }}</strong>
+            </div>
+            <div class="receipt-meta-row">
+                <span>Date:</span>
+                <span>{{ sale.sale_date }}</span>
+            </div>
+            <div class="receipt-meta-row">
+                <span>Customer:</span>
+                <span>{{ sale.customer_name }}</span>
+            </div>
+            <div class="receipt-meta-row">
+                <span>Payment:</span>
+                <span>{{ sale.payment_method|upper }}</span>
+            </div>
+        </div>
+        
+        <div class="receipt-items">
+            {% for item in items %}
+            <div class="receipt-item">
+                <div class="receipt-item-name">{{ item.product_name }}</div>
+                <div class="receipt-item-details">
+                    <span>{{ item.quantity }} x ₱{{ "%.2f"|format(item.price) }}</span>
+                    <strong>₱{{ "%.2f"|format(item.subtotal) }}</strong>
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+        
+        <div class="receipt-totals">
+            <div class="receipt-total-row">
+                <span>Subtotal:</span>
+                <span>₱{{ "%.2f"|format(sale.total) }}</span>
+            </div>
+            {% if sale.payment_method == 'cash' %}
+            <div class="receipt-total-row grand-total">
+                <span>TOTAL:</span>
+                <strong>₱{{ "%.2f"|format(sale.total) }}</strong>
+            </div>
+            {% endif %}
+        </div>
+        
+        {% if sale.payment_method == 'cash' %}
+        <div class="receipt-payment">
+            <div class="receipt-total-row">
+                <span>Cash Tendered:</span>
+                <span>₱{{ "%.2f"|format(sale.amount_paid) }}</span>
+            </div>
+            <div class="receipt-total-row">
+                <span>Change:</span>
+                <strong>₱{{ "%.2f"|format(sale.change_amount) }}</strong>
+            </div>
+        </div>
+        {% elif sale.payment_method == 'credit' %}
+        <div class="receipt-payment">
+            <div class="receipt-total-row">
+                <span>Payment Method:</span>
+                <strong>CREDIT (UTANG)</strong>
+            </div>
+            <div class="receipt-total-row">
+                <span>Amount Due:</span>
+                <strong>₱{{ "%.2f"|format(sale.total) }}</strong>
+            </div>
+        </div>
+        {% endif %}
+        
+        <div class="receipt-footer">
+            <div class="receipt-thanks">
+                THANK YOU FOR YOUR PURCHASE!
+            </div>
+            <p>Please come again!</p>
+            <p>Items sold are non-refundable</p>
+            <p>For inquiries: 0912-XXX-XXXX</p>
+            
+            <div class="receipt-credit">
+                System by Debian Works<br>
+                {{ sale.sale_date }}
+            </div>
+        </div>
+    </div>
+</body>
+</html>

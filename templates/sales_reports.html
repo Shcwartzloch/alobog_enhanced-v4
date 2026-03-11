@@ -1,0 +1,439 @@
+{% extends "base.html" %}
+{% block title %}Sales Reports{% endblock %}
+{% block page_title %}Sales Reports{% endblock %}
+
+{% block content %}
+<style>
+.cal-trigger {
+    display:flex; align-items:center; padding:9px 14px; background:var(--tertiary-bg);
+    border:1px solid var(--border-color); color:var(--text-primary); border-radius:8px;
+    font-size:13px; cursor:pointer; min-width:200px; user-select:none; transition:border-color .2s;
+}
+.cal-trigger:hover { border-color: var(--accent-blue-light); }
+.date-picker-group { display:flex; flex-direction:column; gap:4px; }
+.date-picker-group label { font-size:11px; color:var(--text-muted); font-weight:600; text-transform:uppercase; letter-spacing:.5px; }
+.active-range-badge { display:inline-flex; align-items:center; gap:6px; padding:4px 12px; background:rgba(59,130,246,.15); border:1px solid var(--accent-blue); border-radius:20px; font-size:12px; color:var(--accent-blue-light); }
+</style>
+
+<!-- Sticky Filter Bar -->
+<div class="sticky-filter-bar" id="filterBar">
+    <div class="filter-container" style="flex-wrap:wrap;gap:15px;">
+
+        <!-- Date Range Pickers -->
+        <div style="display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap;">
+            <div>
+                <div style="font-size:12px;color:var(--text-muted);font-weight:600;margin-bottom:8px;">
+                    <i class="fas fa-calendar-alt" style="color:var(--accent-blue);"></i> Date Range
+                    {% if date_from or date_to %}
+                    <span class="active-range-badge" style="margin-left:8px;">
+                        <i class="fas fa-filter"></i> {{ date_from or '...' }} → {{ date_to or '...' }}
+                    </span>
+                    {% endif %}
+                </div>
+                <div style="display:flex;align-items:flex-end;gap:10px;">
+                    <div class="date-picker-group">
+                        <label>From</label>
+                        <div style="position:relative;">
+                            <button id="calFromTrigger" class="cal-trigger"></button>
+                            <input type="hidden" id="dateFrom" value="{{ date_from }}">
+                        </div>
+                    </div>
+                    <div style="padding-bottom:10px;color:var(--text-muted);">
+                        <i class="fas fa-arrow-right"></i>
+                    </div>
+                    <div class="date-picker-group">
+                        <label>To</label>
+                        <div style="position:relative;">
+                            <button id="calToTrigger" class="cal-trigger"></button>
+                            <input type="hidden" id="dateTo" value="{{ date_to }}">
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Category Filter -->
+        <div class="filter-group" style="align-self:flex-end;">
+            <label><i class="fas fa-tags"></i> Category:</label>
+            <select id="categoryFilter" class="form-control" onchange="applyFilters()">
+                <option value="all" {% if current_category == 'all' %}selected{% endif %}>All Categories</option>
+                {% for category in categories %}
+                <option value="{{ category }}" {% if current_category == category %}selected{% endif %}>{{ category }}</option>
+                {% endfor %}
+            </select>
+        </div>
+
+        <!-- Search -->
+        <div class="filter-group flex-grow" style="align-self:flex-end;">
+            <label><i class="fas fa-search"></i> Search:</label>
+            <input type="text" id="searchFilter" class="form-control" placeholder="Search products or customers..." value="{{ current_search }}" onkeyup="handleSearch(event)">
+        </div>
+
+        <!-- Buttons -->
+        <div class="filter-actions" style="align-self:flex-end;">
+            <button class="btn btn-primary" onclick="applyFilters()"><i class="fas fa-filter"></i> Filter</button>
+            <button class="btn btn-secondary" onclick="clearFilters()"><i class="fas fa-times"></i> Clear</button>
+            <button class="btn btn-success" onclick="exportToCSV()"><i class="fas fa-file-csv"></i> Export</button>
+            <button class="btn btn-info" onclick="window.print()"><i class="fas fa-print"></i> Print</button>
+        </div>
+    </div>
+</div>
+
+<!-- Summary Stats -->
+<div class="stats-grid" style="margin-top:20px;">
+    <div class="stat-card">
+        <div class="stat-icon blue"><i class="fas fa-receipt"></i></div>
+        <div class="stat-label">Total Transactions</div>
+        <div class="stat-value">{{ total_transactions }}</div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon green"><i class="fas fa-money-bill-wave"></i></div>
+        <div class="stat-label">Total Sales</div>
+        <div class="stat-value">₱{{ "%.2f"|format(total_sales) }}</div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon orange"><i class="fas fa-shopping-cart"></i></div>
+        <div class="stat-label">Total Items Sold</div>
+        <div class="stat-value">{{ total_items }}</div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon purple"><i class="fas fa-chart-line"></i></div>
+        <div class="stat-label">Average Transaction</div>
+        <div class="stat-value">₱{{ "%.2f"|format(total_sales / total_transactions if total_transactions > 0 else 0) }}</div>
+    </div>
+</div>
+
+<!-- Sales Table -->
+<div class="card" style="margin-top:20px;">
+    <div class="card-header">
+        <h2 class="card-title">
+            <i class="fas fa-chart-bar"></i> Sales Transactions
+            {% if date_from or date_to %}
+            <span style="font-size:13px;color:var(--text-muted);font-weight:normal;">
+                — {{ date_from or 'start' }} to {{ date_to or 'today' }}
+            </span>
+            {% endif %}
+        </h2>
+        <div class="scroll-shortcuts">
+            <button class="btn btn-sm btn-secondary" onclick="window.scrollTo({top:0,behavior:'smooth'})"><i class="fas fa-arrow-up"></i></button>
+            <button class="btn btn-sm btn-secondary" onclick="window.scrollTo({top:document.body.scrollHeight,behavior:'smooth'})"><i class="fas fa-arrow-down"></i></button>
+        </div>
+    </div>
+    <div class="table-container">
+        <table id="reportTable">
+            <thead>
+                <tr>
+                    <th>Sale #</th><th>Date & Time</th><th>Customer</th><th>Items</th>
+                    <th>Qty</th><th>Payment</th><th>Total</th><th class="no-print">Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% if sales %}
+                    {% for sale in sales %}
+                    <tr style="{{ 'opacity:.55;text-decoration:line-through;' if sale.status == 'voided' else '' }}">
+                        <td>
+                            <strong>#{{ sale.id }}</strong>
+                            {% if sale.status == 'voided' %}
+                            <span class="badge badge-danger" style="font-size:10px;margin-left:4px;">VOIDED</span>
+                            {% endif %}
+                        </td>
+                        <td>{{ sale.sale_date }}</td>
+                        <td>{{ sale.customer_name or 'Walk-in' }}</td>
+                        <td class="items-cell">{{ sale.items }}</td>
+                        <td class="text-center"><span class="badge badge-info">{{ sale.total_qty }}</span></td>
+                        <td><span class="badge badge-{{ 'success' if sale.payment_method == 'cash' else 'warning' }}">{{ sale.payment_method|upper }}</span></td>
+                        <td class="{{ 'text-muted' if sale.status == 'voided' else 'text-success' }}"><strong>₱{{ "%.2f"|format(sale.total) }}</strong></td>
+                        <td class="no-print" style="text-decoration:none;">
+                            <div style="display:flex;gap:5px;">
+                                <a href="/api/receipt/{{ sale.id }}" target="_blank" class="btn btn-sm btn-info"><i class="fas fa-receipt"></i></a>
+                                {% if sale.status != 'voided' %}
+                                <button class="btn btn-sm btn-danger" onclick="openRefundModal({{ sale.id }}, '{{ sale.sale_date }}', {{ sale.total }})"><i class="fas fa-undo"></i></button>
+                                {% else %}
+                                <span class="btn btn-sm btn-secondary" style="cursor:default;"><i class="fas fa-ban"></i></span>
+                                {% endif %}
+                            </div>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                {% else %}
+                    <tr><td colspan="8" class="text-center text-muted" style="padding:40px;">
+                        <i class="fas fa-calendar-times" style="font-size:30px;display:block;margin-bottom:10px;"></i>
+                        No sales found for the selected date range.
+                    </td></tr>
+                {% endif %}
+            </tbody>
+            <tfoot>
+                <tr style="background:var(--tertiary-bg);font-weight:bold;">
+                    <td colspan="6" class="text-right">TOTAL (excl. voided):</td>
+                    <td class="text-success"><strong>₱{{ "%.2f"|format(total_sales) }}</strong></td>
+                    <td class="no-print"></td>
+                </tr>
+            </tfoot>
+        </table>
+    </div>
+</div>
+
+<button id="scrollTopBtn" class="scroll-top-btn" onclick="window.scrollTo({top:0,behavior:'smooth'})"><i class="fas fa-chevron-up"></i></button>
+{% endblock %}
+
+{% block scripts %}
+<script>
+// ============================================================================
+// DROPDOWN CALENDAR WIDGET
+// ============================================================================
+// ============================================================================
+// DROPDOWN CALENDAR WIDGET — reusable, dark-theme aware
+// Usage: createCalendar('containerId', 'inputId', onSelectCallback)
+// ============================================================================
+function createCalendar(triggerId, inputId, onChange) {
+    const trigger = document.getElementById(triggerId);
+    const hiddenInput = document.getElementById(inputId);
+    let currentDate = hiddenInput.value ? new Date(hiddenInput.value + 'T00:00:00') : new Date();
+    let selectedDate = hiddenInput.value ? new Date(hiddenInput.value + 'T00:00:00') : null;
+    let isOpen = false;
+
+    const MONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+    const DAYS = ['Su','Mo','Tu','We','Th','Fr','Sa'];
+
+    // Build dropdown panel
+    const panel = document.createElement('div');
+    panel.className = 'cal-panel';
+    panel.style.cssText = `
+        display:none; position:absolute; z-index:10000; background:var(--secondary-bg);
+        border:1px solid var(--border-color); border-radius:12px; padding:16px;
+        box-shadow:var(--shadow-xl); width:300px; margin-top:4px;`;
+    trigger.parentElement.style.position = 'relative';
+    trigger.parentElement.appendChild(panel);
+
+    function render() {
+        const year = currentDate.getFullYear();
+        const month = currentDate.getMonth();
+        const firstDay = new Date(year, month, 1).getDay();
+        const daysInMonth = new Date(year, month + 1, 0).getDate();
+        const today = new Date();
+
+        // Month selector row
+        let monthOptions = MONTHS.map((m, i) =>
+            `<option value="${i}" ${i === month ? 'selected' : ''}>${m}</option>`).join('');
+
+        // Day grid
+        let dayCells = '';
+        for (let i = 0; i < firstDay; i++) dayCells += `<div class="cal-day empty"></div>`;
+        for (let d = 1; d <= daysInMonth; d++) {
+            const isToday = d === today.getDate() && month === today.getMonth() && year === today.getFullYear();
+            const isSel = selectedDate && d === selectedDate.getDate() && month === selectedDate.getMonth() && year === selectedDate.getFullYear();
+            dayCells += `<div class="cal-day${isToday ? ' today' : ''}${isSel ? ' selected' : ''}" data-day="${d}">${d}</div>`;
+        }
+
+        panel.innerHTML = `
+            <div style="display:flex;align-items:center;gap:6px;margin-bottom:12px;">
+                <button class="cal-nav" data-dir="-12" title="Prev Year">«</button>
+                <button class="cal-nav" data-dir="-1" title="Prev Month">‹</button>
+                <select class="cal-month-sel" style="flex:1;padding:6px;background:var(--tertiary-bg);border:1px solid var(--border-color);color:var(--text-primary);border-radius:6px;font-size:13px;">${monthOptions}</select>
+                <input type="number" class="cal-year-inp" value="${year}" min="2000" max="2099"
+                    style="width:70px;padding:6px;background:var(--tertiary-bg);border:1px solid var(--border-color);color:var(--text-primary);border-radius:6px;font-size:13px;text-align:center;">
+                <button class="cal-nav" data-dir="1" title="Next Month">›</button>
+                <button class="cal-nav" data-dir="12" title="Next Year">»</button>
+            </div>
+            <div style="display:grid;grid-template-columns:repeat(7,1fr);gap:2px;margin-bottom:6px;">
+                ${DAYS.map(d=>`<div style="text-align:center;font-size:11px;color:var(--text-muted);font-weight:600;padding:4px 0;">${d}</div>`).join('')}
+                ${dayCells}
+            </div>
+            <div style="display:flex;gap:8px;margin-top:10px;border-top:1px solid var(--border-color);padding-top:10px;">
+                <button class="cal-today-btn" style="flex:1;padding:7px;background:var(--accent-blue);color:#fff;border:none;border-radius:6px;font-size:12px;cursor:pointer;font-weight:600;">Today</button>
+                <button class="cal-clear-btn" style="flex:1;padding:7px;background:var(--tertiary-bg);color:var(--text-secondary);border:1px solid var(--border-color);border-radius:6px;font-size:12px;cursor:pointer;">Clear</button>
+            </div>`;
+
+        // Style day cells
+        panel.querySelectorAll('.cal-day').forEach(cell => {
+            cell.style.cssText = `text-align:center;padding:7px 2px;border-radius:6px;font-size:13px;cursor:pointer;transition:background .15s;`;
+            if (cell.classList.contains('today')) { cell.style.border = '2px solid var(--accent-blue)'; cell.style.fontWeight = '700'; }
+            if (cell.classList.contains('selected')) { cell.style.background = 'var(--accent-blue)'; cell.style.color = '#fff'; cell.style.fontWeight = '700'; }
+            if (cell.classList.contains('empty')) { cell.style.cursor = 'default'; return; }
+            cell.addEventListener('mouseenter', function() { if (!this.classList.contains('selected')) this.style.background = 'var(--tertiary-bg)'; });
+            cell.addEventListener('mouseleave', function() { if (!this.classList.contains('selected')) this.style.background = ''; });
+            cell.addEventListener('click', function() {
+                const day = parseInt(this.dataset.day);
+                selectedDate = new Date(currentDate.getFullYear(), currentDate.getMonth(), day);
+                const fmt = selectedDate.toISOString().split('T')[0];
+                hiddenInput.value = fmt;
+                trigger.innerHTML = `<i class="fas fa-calendar-day" style="color:var(--accent-blue);margin-right:6px;"></i>${MONTHS[selectedDate.getMonth()]} ${day}, ${selectedDate.getFullYear()} <i class="fas fa-chevron-down" style="margin-left:auto;font-size:10px;"></i>`;
+                trigger.style.borderColor = 'var(--accent-blue)';
+                closePanel();
+                if (onChange) onChange(fmt);
+            });
+        });
+
+        // Nav buttons
+        panel.querySelectorAll('.cal-nav').forEach(btn => {
+            btn.style.cssText = `padding:5px 9px;background:var(--tertiary-bg);border:1px solid var(--border-color);color:var(--text-primary);border-radius:6px;cursor:pointer;font-size:14px;`;
+            btn.addEventListener('click', function() {
+                currentDate.setMonth(currentDate.getMonth() + parseInt(this.dataset.dir));
+                render();
+            });
+        });
+
+        // Month dropdown
+        panel.querySelector('.cal-month-sel').addEventListener('change', function() {
+            currentDate.setMonth(parseInt(this.value));
+            render();
+        });
+
+        // Year input
+        panel.querySelector('.cal-year-inp').addEventListener('change', function() {
+            const y = parseInt(this.value);
+            if (y >= 2000 && y <= 2099) { currentDate.setFullYear(y); render(); }
+        });
+        panel.querySelector('.cal-year-inp').addEventListener('keydown', function(e) {
+            if (e.key === 'ArrowUp') { currentDate.setFullYear(currentDate.getFullYear() + 1); render(); }
+            if (e.key === 'ArrowDown') { currentDate.setFullYear(currentDate.getFullYear() - 1); render(); }
+        });
+
+        // Today button
+        panel.querySelector('.cal-today-btn').addEventListener('click', function() {
+            const t = new Date();
+            selectedDate = t;
+            currentDate = new Date(t);
+            const fmt = t.toISOString().split('T')[0];
+            hiddenInput.value = fmt;
+            trigger.innerHTML = `<i class="fas fa-calendar-day" style="color:var(--accent-blue);margin-right:6px;"></i>${MONTHS[t.getMonth()]} ${t.getDate()}, ${t.getFullYear()} <i class="fas fa-chevron-down" style="margin-left:auto;font-size:10px;"></i>`;
+            trigger.style.borderColor = 'var(--accent-blue)';
+            closePanel();
+            if (onChange) onChange(fmt);
+        });
+
+        // Clear button
+        panel.querySelector('.cal-clear-btn').addEventListener('click', function() {
+            selectedDate = null;
+            hiddenInput.value = '';
+            trigger.innerHTML = `<i class="fas fa-calendar" style="margin-right:6px;opacity:.5;"></i><span style="opacity:.5;">Select date</span> <i class="fas fa-chevron-down" style="margin-left:auto;font-size:10px;"></i>`;
+            trigger.style.borderColor = 'var(--border-color)';
+            closePanel();
+            if (onChange) onChange('');
+        });
+    }
+
+    function openPanel() {
+        isOpen = true;
+        panel.style.display = 'block';
+        render();
+    }
+    function closePanel() {
+        isOpen = false;
+        panel.style.display = 'none';
+    }
+
+    trigger.addEventListener('click', function(e) {
+        e.stopPropagation();
+        isOpen ? closePanel() : openPanel();
+    });
+
+    document.addEventListener('click', function(e) {
+        if (!panel.contains(e.target) && e.target !== trigger) closePanel();
+    });
+
+    // Initialize trigger label
+    if (selectedDate) {
+        trigger.innerHTML = `<i class="fas fa-calendar-day" style="color:var(--accent-blue);margin-right:6px;"></i>${MONTHS[selectedDate.getMonth()]} ${selectedDate.getDate()}, ${selectedDate.getFullYear()} <i class="fas fa-chevron-down" style="margin-left:auto;font-size:10px;"></i>`;
+        trigger.style.borderColor = 'var(--accent-blue)';
+    } else {
+        trigger.innerHTML = `<i class="fas fa-calendar" style="margin-right:6px;opacity:.5;"></i><span style="opacity:.5;">Select date</span> <i class="fas fa-chevron-down" style="margin-left:auto;font-size:10px;"></i>`;
+    }
+}
+
+// Initialize both calendars
+document.addEventListener('DOMContentLoaded', function() {
+    createCalendar('calFromTrigger', 'dateFrom', function(val) {});
+    createCalendar('calToTrigger', 'dateTo', function(val) {});
+});
+
+function applyFilters() {
+    const dateFrom = document.getElementById('dateFrom').value;
+    const dateTo = document.getElementById('dateTo').value;
+    const category = document.getElementById('categoryFilter').value;
+    const search = document.getElementById('searchFilter').value;
+    const p = new URLSearchParams();
+    if (dateFrom) p.set('date_from', dateFrom);
+    if (dateTo) p.set('date_to', dateTo);
+    if (category !== 'all') p.set('category', category);
+    if (search) p.set('search', search);
+    window.location.href = '/sales-reports?' + p.toString();
+}
+function clearFilters() { window.location.href = '/sales-reports'; }
+function handleSearch(e) { if (e.key === 'Enter') applyFilters(); }
+
+window.addEventListener('scroll', function() {
+    document.getElementById('scrollTopBtn').style.display = window.pageYOffset > 300 ? 'block' : 'none';
+    document.getElementById('filterBar').classList.toggle('sticky-active', window.pageYOffset > 200);
+});
+
+function exportToCSV() {
+    const table = document.getElementById('reportTable');
+    let csv = [['Sale #','Date & Time','Customer','Items','Qty','Payment','Total']];
+    table.querySelectorAll('tbody tr').forEach(row => {
+        if (row.cells.length > 1) csv.push([row.cells[0].textContent.trim(), row.cells[1].textContent.trim(), row.cells[2].textContent.trim(), '"' + row.cells[3].textContent.trim().replace(/"/g,'""') + '"', row.cells[4].textContent.trim(), row.cells[5].textContent.trim(), row.cells[6].textContent.trim()]);
+    });
+    const blob = new Blob([csv.map(r=>r.join(',')).join('\n')], {type:'text/csv'});
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
+    a.download = 'sales_report_' + new Date().toISOString().split('T')[0] + '.csv'; a.click();
+}
+
+// Refund / Void
+async function openRefundModal(saleId, saleDate, saleTotal) {
+    const existing = document.getElementById('refundModal'); if (existing) existing.remove();
+    const modal = document.createElement('div'); modal.id = 'refundModal';
+    modal.style.cssText = 'position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.85);z-index:9999;display:flex;align-items:center;justify-content:center;';
+    modal.innerHTML = `<div style="background:var(--secondary-bg);border-radius:16px;padding:30px;max-width:560px;width:95%;border:1px solid var(--border-color);max-height:90vh;overflow-y:auto;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:20px;">
+            <h3 style="display:flex;align-items:center;gap:10px;color:var(--accent-red);"><i class="fas fa-undo-alt"></i> Void & Refund</h3>
+            <button onclick="document.getElementById('refundModal').remove()" style="background:none;border:none;color:var(--text-muted);font-size:20px;cursor:pointer;"><i class="fas fa-times"></i></button>
+        </div>
+        <div style="background:var(--tertiary-bg);border-radius:10px;padding:15px;margin-bottom:20px;">
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+                <div><div style="font-size:11px;color:var(--text-muted);">Sale #</div><div style="font-weight:bold;font-size:16px;">#${saleId}</div></div>
+                <div><div style="font-size:11px;color:var(--text-muted);">Amount to Refund</div><div style="font-weight:bold;font-size:16px;color:var(--accent-red);">₱${saleTotal.toFixed(2)}</div></div>
+                <div style="grid-column:1/-1;"><div style="font-size:11px;color:var(--text-muted);">Sale Date</div><div style="font-size:13px;">${saleDate}</div></div>
+            </div>
+        </div>
+        <div id="refundItemsList" style="background:var(--tertiary-bg);border-radius:8px;padding:10px;font-size:13px;margin-bottom:15px;"><i class="fas fa-spinner fa-spin"></i> Loading items...</div>
+        <div style="margin-bottom:15px;">
+            <label style="font-size:13px;font-weight:600;display:block;margin-bottom:6px;"><i class="fas fa-exclamation-circle" style="color:var(--accent-red);"></i> Reason <span style="color:var(--accent-red);">*</span></label>
+            <select id="refundReason" style="width:100%;padding:10px;background:var(--tertiary-bg);border:1px solid var(--border-color);color:var(--text-primary);border-radius:8px;font-size:14px;">
+                <option value="">— Select reason —</option>
+                <option>Defective product</option><option>Expired product</option>
+                <option>Wrong item given</option><option>Customer changed mind</option>
+                <option>Damaged upon delivery</option><option>Other</option>
+            </select>
+        </div>
+        <div style="margin-bottom:20px;">
+            <label style="font-size:13px;font-weight:600;display:block;margin-bottom:6px;"><i class="fas fa-sticky-note"></i> Notes</label>
+            <textarea id="refundNotes" rows="2" placeholder="Optional..." style="width:100%;padding:10px;background:var(--tertiary-bg);border:1px solid var(--border-color);color:var(--text-primary);border-radius:8px;font-size:13px;resize:vertical;"></textarea>
+        </div>
+        <div style="background:rgba(239,68,68,.1);border:1px solid var(--accent-red);border-radius:8px;padding:12px;margin-bottom:20px;font-size:13px;">
+            <i class="fas fa-exclamation-triangle" style="color:var(--accent-red);"></i> <strong>Warning:</strong> This will permanently VOID Sale #${saleId} and reverse all accounting entries.
+        </div>
+        <div style="display:flex;gap:10px;">
+            <button onclick="confirmRefund(${saleId})" style="flex:1;padding:12px;background:var(--accent-red);color:#fff;border:none;border-radius:8px;font-size:14px;font-weight:bold;cursor:pointer;"><i class="fas fa-undo-alt"></i> Confirm Void & Refund</button>
+            <button onclick="document.getElementById('refundModal').remove()" style="flex:1;padding:12px;background:var(--tertiary-bg);color:var(--text-primary);border:1px solid var(--border-color);border-radius:8px;font-size:14px;cursor:pointer;">Cancel</button>
+        </div></div>`;
+    document.body.appendChild(modal);
+    try {
+        const res = await fetch(`/api/sale/${saleId}/details`); const data = await res.json();
+        if (data.success) { let html = ''; data.items.forEach(item => { html += `<div style="display:flex;justify-content:space-between;padding:5px 0;border-bottom:1px solid var(--border-color);"><span>${item.product_name} × ${item.quantity}</span><span style="color:var(--accent-red);">₱${item.subtotal.toFixed(2)}</span></div>`; }); document.getElementById('refundItemsList').innerHTML = html || '<span style="color:var(--text-muted);">No items</span>'; }
+    } catch(e) { document.getElementById('refundItemsList').innerHTML = '<span style="color:var(--text-muted);">Could not load items</span>'; }
+}
+async function confirmRefund(saleId) {
+    const reason = document.getElementById('refundReason').value.trim();
+    const notes = document.getElementById('refundNotes').value.trim();
+    if (!reason) { alert('Please select a reason.'); return; }
+    const btn = document.querySelector('#refundModal button[onclick^="confirmRefund"]');
+    btn.disabled = true; btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Processing...';
+    try {
+        const res = await fetch(`/api/refund/${saleId}`, { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({reason,notes}) });
+        const result = await res.json();
+        if (result.success) { document.getElementById('refundModal').remove(); showToast(result.message,'success'); setTimeout(()=>location.reload(),1500); }
+        else { alert('Error: '+result.message); btn.disabled=false; btn.innerHTML='<i class="fas fa-undo-alt"></i> Confirm Void & Refund'; }
+    } catch(e) { alert('Error: '+e.message); btn.disabled=false; btn.innerHTML='<i class="fas fa-undo-alt"></i> Confirm Void & Refund'; }
+}
+</script>
+{% endblock %}

@@ -1,0 +1,83 @@
+{% extends "base.html" %}
+{% block title %}Expenses{% endblock %}
+{% block page_title %}Expense Management{% endblock %}
+
+{% block content %}
+<div class="card">
+    <div class="card-header">
+        <h2 class="card-title"><i class="fas fa-receipt"></i> Expenses</h2>
+        <button class="btn btn-primary" onclick="showAddExpense()"><i class="fas fa-plus"></i> Add Expense</button>
+    </div>
+    <div class="table-container">
+        <table>
+            <thead>
+                <tr><th>Date</th><th>Category</th><th>Description</th><th>Amount</th><th>Method</th></tr>
+            </thead>
+            <tbody>
+                {% if expenses %}
+                    {% for expense in expenses %}
+                    <tr>
+                        <td>{{ expense.date }}</td>
+                        <td>{{ expense.category }}</td>
+                        <td>{{ expense.description }}</td>
+                        <td class="text-danger">₱{{ "%.2f"|format(expense.amount) }}</td>
+                        <td><span class="badge badge-info">{{ expense.payment_method|title }}</span></td>
+                    </tr>
+                    {% endfor %}
+                {% else %}
+                    <tr><td colspan="5" class="text-center text-muted">No expenses recorded</td></tr>
+                {% endif %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<div id="addExpenseModal" class="modal" style="display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.7); z-index: 9999; align-items: center; justify-content: center;">
+    <div class="card" style="max-width: 500px; margin: 50px auto;">
+        <h3>Add New Expense</h3>
+        <form id="addExpenseForm">
+            <div class="form-group"><label>Date</label><input type="date" name="date" class="form-control" required></div>
+            <div class="form-group">
+                <label>Category</label>
+                <select name="category" class="form-control" required>
+                    <option value="Rent">Rent</option>
+                    <option value="Utilities">Utilities</option>
+                    <option value="Salaries">Salaries</option>
+                    <option value="Transportation">Transportation</option>
+                    <option value="Office Supplies">Office Supplies</option>
+                    <option value="Advertising">Advertising</option>
+                    <option value="Repairs">Repairs</option>
+                    <option value="Miscellaneous">Miscellaneous</option>
+                </select>
+            </div>
+            <div class="form-group"><label>Description</label><input type="text" name="description" class="form-control" required></div>
+            <div class="form-group"><label>Amount</label><input type="number" name="amount" class="form-control" step="0.01" required></div>
+            <div class="form-group">
+                <label>Payment Method</label>
+                <select name="payment_method" class="form-control" required>
+                    <option value="cash">Cash</option>
+                    <option value="bank">Bank</option>
+                </select>
+            </div>
+            <button type="submit" class="btn btn-success">Save</button>
+            <button type="button" class="btn btn-secondary" onclick="hideAddExpense()">Cancel</button>
+        </form>
+    </div>
+</div>
+
+<script>
+function showAddExpense() { 
+    document.getElementById('addExpenseModal').style.display = 'flex'; 
+    document.querySelector('[name="date"]').valueAsDate = new Date();
+}
+function hideAddExpense() { document.getElementById('addExpenseModal').style.display = 'none'; }
+document.getElementById('addExpenseForm').addEventListener('submit', async function(e) {
+    e.preventDefault();
+    const formData = new FormData(e.target);
+    const response = await fetch('/api/add-expense', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.fromEntries(formData)) });
+    const result = await response.json();
+    alert(result.message);
+    if (result.success) location.reload();
+});
+</script>
+{% endblock %}

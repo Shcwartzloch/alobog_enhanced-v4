@@ -1,0 +1,100 @@
+{% extends "base.html" %}
+{% block title %}Refunds & Voids{% endblock %}
+{% block page_title %}Refunds & Void Transactions{% endblock %}
+
+{% block content %}
+<div class="card">
+    <div class="card-header">
+        <h2 class="card-title"><i class="fas fa-undo-alt" style="color: var(--accent-red);"></i> Refund & Void Records</h2>
+        <div style="display: flex; gap: 10px;">
+            <button class="btn btn-info btn-sm" onclick="window.print()"><i class="fas fa-print"></i> Print</button>
+        </div>
+    </div>
+
+    {% if refunds %}
+    <!-- Summary Stats -->
+    <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 15px; padding: 20px 0; border-bottom: 1px solid var(--border-color); margin-bottom: 20px;">
+        <div style="text-align: center; padding: 15px; background: var(--tertiary-bg); border-radius: 10px;">
+            <div style="font-size: 12px; color: var(--text-muted);">Total Refunds</div>
+            <div style="font-size: 24px; font-weight: bold; color: var(--accent-red);">{{ refunds|length }}</div>
+        </div>
+        <div style="text-align: center; padding: 15px; background: var(--tertiary-bg); border-radius: 10px;">
+            <div style="font-size: 12px; color: var(--text-muted);">Total Amount Refunded</div>
+            <div style="font-size: 24px; font-weight: bold; color: var(--accent-red);">₱{{ "%.2f"|format(refunds|sum(attribute='refund_amount')) }}</div>
+        </div>
+        <div style="text-align: center; padding: 15px; background: var(--tertiary-bg); border-radius: 10px;">
+            <div style="font-size: 12px; color: var(--text-muted);">Most Recent</div>
+            <div style="font-size: 14px; font-weight: bold;">{{ refunds[0].refunded_at[:10] if refunds else '—' }}</div>
+        </div>
+    </div>
+    {% endif %}
+
+    <div class="table-container">
+        <table>
+            <thead>
+                <tr>
+                    <th>Refund #</th>
+                    <th>Sale #</th>
+                    <th>Date Refunded</th>
+                    <th>Customer</th>
+                    <th>Reason</th>
+                    <th>Payment Method</th>
+                    <th>Amount</th>
+                    <th>Processed By</th>
+                    <th class="no-print">Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% if refunds %}
+                    {% for refund in refunds %}
+                    <tr>
+                        <td><strong>R-{{ refund.id }}</strong></td>
+                        <td>
+                            <a href="/api/receipt/{{ refund.sale_id }}" target="_blank" style="color: var(--accent-blue);">
+                                #{{ refund.sale_id }}
+                            </a>
+                            <span class="badge badge-danger" style="margin-left: 4px; font-size: 10px;">VOIDED</span>
+                        </td>
+                        <td>
+                            <div style="font-weight: 600;">{{ refund.refunded_at[:10] }}</div>
+                            <div style="font-size: 11px; color: var(--text-muted);">{{ refund.refunded_at[11:16] if refund.refunded_at|length > 10 else '' }}</div>
+                        </td>
+                        <td>{{ refund.customer_name or 'Walk-in' }}</td>
+                        <td>
+                            <span class="badge badge-warning">{{ refund.reason }}</span>
+                            {% if refund.notes %}
+                            <div style="font-size: 11px; color: var(--text-muted); margin-top: 3px;">{{ refund.notes }}</div>
+                            {% endif %}
+                        </td>
+                        <td><span class="badge badge-{{ 'success' if refund.refund_method == 'cash' else 'info' }}">{{ refund.refund_method|upper }}</span></td>
+                        <td style="color: var(--accent-red); font-weight: bold;">₱{{ "%.2f"|format(refund.refund_amount) }}</td>
+                        <td>{{ refund.processed_by_name }}</td>
+                        <td class="no-print">
+                            <a href="/api/receipt/{{ refund.sale_id }}" target="_blank" class="btn btn-sm btn-info" title="View Original Receipt">
+                                <i class="fas fa-receipt"></i>
+                            </a>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                {% else %}
+                    <tr>
+                        <td colspan="9" class="text-center text-muted" style="padding: 40px;">
+                            <i class="fas fa-check-circle" style="font-size: 30px; color: var(--accent-green); display: block; margin-bottom: 10px;"></i>
+                            No refunds or void transactions recorded.
+                        </td>
+                    </tr>
+                {% endif %}
+            </tbody>
+            {% if refunds %}
+            <tfoot>
+                <tr style="background: var(--tertiary-bg); font-weight: bold;">
+                    <td colspan="6" style="text-align: right;">TOTAL REFUNDED:</td>
+                    <td style="color: var(--accent-red);">₱{{ "%.2f"|format(refunds|sum(attribute='refund_amount')) }}</td>
+                    <td colspan="2"></td>
+                </tr>
+            </tfoot>
+            {% endif %}
+        </table>
+    </div>
+</div>
+{% endblock %}

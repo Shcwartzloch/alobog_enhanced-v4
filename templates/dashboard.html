@@ -1,0 +1,235 @@
+{% extends "base.html" %}
+
+{% block title %}Dashboard{% endblock %}
+{% block page_title %}Dashboard{% endblock %}
+
+{% block content %}
+<!-- Sales Graph -->
+<div class="graph-container">
+    <h2 style="margin-bottom: 20px; display: flex; align-items: center; gap: 10px;">
+        <i class="fas fa-chart-area" style="color: var(--accent-blue);"></i>
+        Sales Performance (Last 7 Days)
+    </h2>
+    <canvas id="salesChart"></canvas>
+</div>
+
+<!-- Stats Grid -->
+<div class="stats-grid">
+    <div class="stat-card">
+        <div class="stat-icon blue">
+            <i class="fas fa-money-bill-wave"></i>
+        </div>
+        <div class="stat-label">Total Sales</div>
+        <div class="stat-value">₱{{ "%.2f"|format(total_sales) }}</div>
+        <div class="stat-change positive">
+            <i class="fas fa-arrow-up"></i> Today's Revenue
+        </div>
+    </div>
+    
+    <div class="stat-card">
+        <div class="stat-icon green">
+            <i class="fas fa-chart-line"></i>
+        </div>
+        <div class="stat-label">Profit</div>
+        <div class="stat-value">₱{{ "%.2f"|format(profit) }}</div>
+        <div class="stat-change {{ 'positive' if profit > 0 else 'negative' }}">
+            <i class="fas fa-{{ 'arrow-up' if profit > 0 else 'arrow-down' }}"></i> Net Income
+        </div>
+    </div>
+    
+    <div class="stat-card">
+        <div class="stat-icon orange">
+            <i class="fas fa-wallet"></i>
+        </div>
+        <div class="stat-label">Cash Balance</div>
+        <div class="stat-value">₱{{ "%.2f"|format(cash_balance) }}</div>
+        <div class="stat-change">
+            <i class="fas fa-info-circle"></i> Available Cash
+        </div>
+    </div>
+    
+    <div class="stat-card">
+        <div class="stat-icon purple">
+            <i class="fas fa-credit-card"></i>
+        </div>
+        <div class="stat-label">Receivables</div>
+        <div class="stat-value">₱{{ "%.2f"|format(total_receivables) }}</div>
+        <div class="stat-change">
+            <i class="fas fa-users"></i> Customer Credit
+        </div>
+    </div>
+</div>
+
+<div style="display: grid; grid-template-columns: 1fr 1fr; gap: 20px;">
+    <!-- Recent Sales -->
+    <div class="card">
+        <div class="card-header">
+            <h2 class="card-title">
+                <i class="fas fa-shopping-cart"></i> Recent Sales
+            </h2>
+            <a href="{{ url_for('pos') }}" class="btn btn-primary btn-sm">New Sale</a>
+        </div>
+        <div class="table-container">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Sale #</th>
+                        <th>Date</th>
+                        <th>Amount</th>
+                        <th>Method</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% if recent_sales %}
+                        {% for sale in recent_sales %}
+                        <tr>
+                            <td>#{{ sale.id }}</td>
+                            <td>{{ sale.date }}</td>
+                            <td class="text-success">₱{{ "%.2f"|format(sale.total) }}</td>
+                            <td><span class="badge badge-{{ 'info' if sale.payment_method == 'cash' else 'warning' }}">{{ sale.payment_method|title }}</span></td>
+                        </tr>
+                        {% endfor %}
+                    {% else %}
+                        <tr>
+                            <td colspan="4" class="text-center text-muted">No sales yet</td>
+                        </tr>
+                    {% endif %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+    
+    <!-- Low Stock Alert -->
+    <div class="card">
+        <div class="card-header">
+            <h2 class="card-title">
+                <i class="fas fa-exclamation-triangle"></i> Low Stock Alert
+            </h2>
+            <a href="{{ url_for('inventory') }}" class="btn btn-warning btn-sm">Manage Inventory</a>
+        </div>
+        <div class="table-container">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Product</th>
+                        <th>Stock</th>
+                        <th>Status</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% if low_stock %}
+                        {% for product in low_stock %}
+                        <tr>
+                            <td>{{ product.name }}</td>
+                            <td>{{ product.stock }}</td>
+                            <td><span class="badge badge-{{ 'danger' if product.stock < 10 else 'warning' }}">{{ 'Critical' if product.stock < 10 else 'Low' }}</span></td>
+                        </tr>
+                        {% endfor %}
+                    {% else %}
+                        <tr>
+                            <td colspan="3" class="text-center text-success">All products are well-stocked!</td>
+                        </tr>
+                    {% endif %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<script>
+    // Sales Graph
+    const salesData = {{ sales_data|safe }};
+    
+    // Prepare data for chart
+    const dates = salesData.map(d => {
+        const date = new Date(d.date);
+        return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+    });
+    const totals = salesData.map(d => d.total || 0);
+    
+    // Fill missing days with zeros
+    const last7Days = [];
+    const last7Totals = [];
+    for (let i = 6; i >= 0; i--) {
+        const date = new Date();
+        date.setDate(date.getDate() - i);
+        const dateStr = date.toISOString().split('T')[0];
+        const dataPoint = salesData.find(d => d.date === dateStr);
+        last7Days.push(date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }));
+        last7Totals.push(dataPoint ? dataPoint.total : 0);
+    }
+    
+    // Create chart
+    const ctx = document.getElementById('salesChart').getContext('2d');
+    new Chart(ctx, {
+        type: 'line',
+        data: {
+            labels: last7Days,
+            datasets: [{
+                label: 'Sales (₱)',
+                data: last7Totals,
+                borderColor: 'rgb(59, 130, 246)',
+                backgroundColor: 'rgba(59, 130, 246, 0.1)',
+                borderWidth: 3,
+                fill: true,
+                tension: 0.4,
+                pointRadius: 5,
+                pointHoverRadius: 7,
+                pointBackgroundColor: 'rgb(59, 130, 246)',
+                pointBorderColor: '#fff',
+                pointBorderWidth: 2
+            }]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: true,
+            plugins: {
+                legend: {
+                    display: false
+                },
+                tooltip: {
+                    backgroundColor: 'rgba(15, 23, 42, 0.9)',
+                    titleColor: '#fff',
+                    bodyColor: '#fff',
+                    borderColor: 'rgb(59, 130, 246)',
+                    borderWidth: 1,
+                    padding: 12,
+                    displayColors: false,
+                    callbacks: {
+                        label: function(context) {
+                            return 'Sales: ₱' + context.parsed.y.toFixed(2);
+                        }
+                    }
+                }
+            },
+            scales: {
+                y: {
+                    beginAtZero: true,
+                    ticks: {
+                        color: '#94a3b8',
+                        callback: function(value) {
+                            return '₱' + value.toFixed(0);
+                        }
+                    },
+                    grid: {
+                        color: 'rgba(51, 65, 85, 0.3)',
+                        drawBorder: false
+                    }
+                },
+                x: {
+                    ticks: {
+                        color: '#94a3b8'
+                    },
+                    grid: {
+                        display: false,
+                        drawBorder: false
+                    }
+                }
+            }
+        }
+    });
+</script>
+{% endblock %}

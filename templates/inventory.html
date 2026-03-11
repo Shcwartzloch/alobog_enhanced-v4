@@ -1,0 +1,274 @@
+{% extends "base.html" %}
+{% block title %}Inventory{% endblock %}
+{% block page_title %}Inventory Management{% endblock %}
+
+{% block content %}
+<div class="card">
+    <div class="card-header">
+        <h2 class="card-title"><i class="fas fa-boxes"></i> Products Inventory</h2>
+        <div style="display: flex; gap: 10px;">
+            <!-- Category Filter -->
+            <select id="categoryFilter" class="form-control" style="max-width: 200px;" onchange="filterByCategory()">
+                <option value="all">All Categories</option>
+                {% for category in categories %}
+                <option value="{{ category }}">{{ category }}</option>
+                {% endfor %}
+            </select>
+            
+            <!-- Search Bar -->
+            <input type="text" id="searchProduct" class="form-control" placeholder="Search products..." style="max-width: 300px;" oninput="searchProducts()">
+            
+            {% if session.role == 'owner' %}
+            <button class="btn btn-primary" onclick="showAddProduct()"><i class="fas fa-plus"></i> Add Product</button>
+            {% endif %}
+        </div>
+    </div>
+    
+    <!-- Scroll Shortcuts -->
+    <div class="scroll-shortcuts" style="position: absolute; right: 20px; top: 70px; z-index: 10;">
+        <button class="btn btn-sm btn-secondary" onclick="scrollToTop()" title="Scroll to Top">
+            <i class="fas fa-arrow-up"></i>
+        </button>
+        <button class="btn btn-sm btn-secondary" onclick="scrollToBottom()" title="Scroll to Bottom">
+            <i class="fas fa-arrow-down"></i>
+        </button>
+    </div>
+    
+    <div class="table-container">
+        <table id="inventoryTable">
+            <thead>
+                <tr>
+                    <th>ID</th>
+                    <th>Name</th>
+                    <th>Category</th>
+                    <th>Selling Price</th>
+                    <th>Cost</th>
+                    <th>Stock</th>
+                    <th>Status</th>
+                    {% if session.role == 'owner' %}
+                    <th>Actions</th>
+                    {% endif %}
+                </tr>
+            </thead>
+            <tbody id="productTableBody">
+                {% for product in products %}
+                <tr data-category="{{ product.category }}" data-name="{{ product.name|lower }}">
+                    <td>{{ product.id }}</td>
+                    <td><strong>{{ product.name }}</strong></td>
+                    <td><span class="badge badge-info">{{ product.category }}</span></td>
+                    <td class="text-success">₱{{ "%.2f"|format(product.price) }}</td>
+                    <td>₱{{ "%.2f"|format(product.cost) }}</td>
+                    <td class="text-center"><strong>{{ product.stock }}</strong></td>
+                    <td><span class="badge badge-{{ 'danger' if product.stock < 10 else 'warning' if product.stock < 20 else 'success' }}">{{ 'Critical' if product.stock < 10 else 'Low' if product.stock < 20 else 'Good' }}</span></td>
+                    {% if session.role == 'owner' %}
+                    <td>
+                        <button class="btn btn-sm btn-success" onclick="addStock({{ product.id }}, '{{ product.name }}', {{ product.supplier_price or product.cost }})" title="Add Stock">
+                            <i class="fas fa-plus"></i>
+                        </button>
+                        <button class="btn btn-sm btn-danger" onclick="deleteProduct({{ product.id }}, '{{ product.name }}')" title="Delete Product">
+                            <i class="fas fa-trash"></i>
+                        </button>
+                    </td>
+                    {% endif %}
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Add Product Modal -->
+<div id="addProductModal" class="modal" style="display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.7); z-index: 9999; align-items: center; justify-content: center;">
+    <div class="card" style="max-width: 600px; margin: 50px auto; max-height: 90vh; overflow-y: auto;">
+        <h3><i class="fas fa-plus-circle"></i> Add New Product</h3>
+        <form id="addProductForm">
+            <div class="form-group">
+                <label>Product Name</label>
+                <input type="text" name="name" class="form-control" required>
+            </div>
+            <div class="form-group">
+                <label>Category</label>
+                <input type="text" name="category" class="form-control" list="categoryList" required>
+                <datalist id="categoryList">
+                    {% for category in categories %}
+                    <option value="{{ category }}">
+                    {% endfor %}
+                </datalist>
+            </div>
+            <div class="form-group">
+                <label>Selling Price (₱)</label>
+                <input type="number" name="price" class="form-control" step="0.01" required>
+            </div>
+            <div class="form-group">
+                <label>Cost Price (₱)</label>
+                <input type="number" name="cost" class="form-control" step="0.01" required>
+            </div>
+            <div class="form-group">
+                <label>Initial Stock Quantity</label>
+                <input type="number" name="stock" class="form-control" required min="0">
+                <small class="text-muted">Will automatically create purchase expense if > 0</small>
+            </div>
+            <div style="display: flex; gap: 10px; margin-top: 20px;">
+                <button type="submit" class="btn btn-success" style="flex: 1;"><i class="fas fa-save"></i> Save Product</button>
+                <button type="button" class="btn btn-secondary" onclick="hideAddProduct()" style="flex: 1;"><i class="fas fa-times"></i> Cancel</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Add Stock Modal -->
+<div id="addStockModal" class="modal" style="display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.7); z-index: 9999; align-items: center; justify-content: center;">
+    <div class="card" style="max-width: 500px; margin: 50px auto;">
+        <h3><i class="fas fa-box-open"></i> Add Stock</h3>
+        <form id="addStockForm">
+            <input type="hidden" id="stockProductId" name="product_id">
+            <input type="hidden" id="stockSupplierPrice" name="supplier_price">
+            <div class="form-group">
+                <label>Product</label>
+                <input type="text" id="stockProductName" class="form-control" readonly>
+            </div>
+            <div class="form-group">
+                <label>Quantity to Add</label>
+                <input type="number" name="quantity" id="stockQuantity" class="form-control" required min="1">
+            </div>
+            <div class="form-group">
+                <label>Cost per Unit</label>
+                <input type="text" id="stockCostDisplay" class="form-control" readonly>
+            </div>
+            <div class="alert alert-info" style="margin-top: 15px;">
+                <strong>Total Purchase Cost:</strong> <span id="totalPurchaseCost">₱0.00</span>
+                <br><small>This will be recorded as a purchase expense</small>
+            </div>
+            <div style="display: flex; gap: 10px; margin-top: 20px;">
+                <button type="submit" class="btn btn-success" style="flex: 1;"><i class="fas fa-plus"></i> Add Stock</button>
+                <button type="button" class="btn btn-secondary" onclick="hideAddStock()" style="flex: 1;"><i class="fas fa-times"></i> Cancel</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+
+<!-- Floating Scroll to Top Button -->
+<button id="scrollTopBtn" class="scroll-top-btn" onclick="scrollToTop()" title="Back to Top">
+    <i class="fas fa-chevron-up"></i>
+</button>
+{% endblock %}
+
+{% block scripts %}
+<script>
+// Show/hide modals
+function showAddProduct() { document.getElementById('addProductModal').style.display = 'flex'; }
+function hideAddProduct() { document.getElementById('addProductModal').style.display = 'none'; }
+function hideAddStock() { document.getElementById('addStockModal').style.display = 'none'; }
+
+// Add product form submission
+document.getElementById('addProductForm').addEventListener('submit', async function(e) {
+    e.preventDefault();
+    const formData = new FormData(e.target);
+    const data = Object.fromEntries(formData);
+    
+    const response = await fetch('/api/add-product', { 
+        method: 'POST', 
+        headers: { 'Content-Type': 'application/json' }, 
+        body: JSON.stringify(data) 
+    });
+    
+    const result = await response.json();
+    alert(result.message);
+    if (result.success) location.reload();
+});
+
+// Add stock functionality
+function addStock(productId, productName, supplierPrice) {
+    document.getElementById('stockProductId').value = productId;
+    document.getElementById('stockProductName').value = productName;
+    document.getElementById('stockSupplierPrice').value = supplierPrice;
+    document.getElementById('stockCostDisplay').value = '₱' + supplierPrice.toFixed(2);
+    document.getElementById('stockQuantity').value = '';
+    document.getElementById('totalPurchaseCost').textContent = '₱0.00';
+    document.getElementById('addStockModal').style.display = 'flex';
+}
+
+// Calculate total purchase cost
+document.getElementById('stockQuantity').addEventListener('input', function() {
+    const quantity = parseInt(this.value) || 0;
+    const supplierPrice = parseFloat(document.getElementById('stockSupplierPrice').value) || 0;
+    const total = quantity * supplierPrice;
+    document.getElementById('totalPurchaseCost').textContent = '₱' + total.toFixed(2);
+});
+
+// Add stock form submission
+document.getElementById('addStockForm').addEventListener('submit', async function(e) {
+    e.preventDefault();
+    const productId = document.getElementById('stockProductId').value;
+    const quantity = document.getElementById('stockQuantity').value;
+    
+    if (!confirm(`Add ${quantity} units to stock?`)) return;
+    
+    const response = await fetch(`/api/add-stock/${productId}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ quantity: parseInt(quantity) })
+    });
+    
+    const result = await response.json();
+    alert(result.message);
+    if (result.success) location.reload();
+});
+
+// Delete product
+async function deleteProduct(productId, productName) {
+    if (!confirm(`Are you sure you want to delete "${productName}"?\n\nThis action cannot be undone!`)) return;
+    
+    const response = await fetch(`/api/delete-product/${productId}`, { method: 'DELETE' });
+    const result = await response.json();
+    alert(result.message);
+    if (result.success) location.reload();
+}
+
+// Search products
+function searchProducts() {
+    const search = document.getElementById('searchProduct').value.toLowerCase();
+    const rows = document.querySelectorAll('#productTableBody tr');
+    
+    rows.forEach(row => {
+        const name = row.getAttribute('data-name');
+        row.style.display = name.includes(search) ? '' : 'none';
+    });
+}
+
+// Filter by category
+function filterByCategory() {
+    const category = document.getElementById('categoryFilter').value;
+    const rows = document.querySelectorAll('#productTableBody tr');
+    
+    rows.forEach(row => {
+        if (category === 'all') {
+            row.style.display = '';
+        } else {
+            const rowCategory = row.getAttribute('data-category');
+            row.style.display = rowCategory === category ? '' : 'none';
+        }
+    });
+}
+
+// Scroll functions
+function scrollToTop() {
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+function scrollToBottom() {
+    window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' });
+}
+
+// Show/hide floating scroll button
+window.addEventListener('scroll', function() {
+    const scrollTopBtn = document.getElementById('scrollTopBtn');
+    if (window.pageYOffset > 300) {
+        scrollTopBtn.style.display = 'block';
+    } else {
+        scrollTopBtn.style.display = 'none';
+    }
+});
+</script>
+{% endblock %}

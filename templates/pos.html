@@ -1,0 +1,246 @@
+{% extends "base.html" %}
+
+{% block title %}Point of Sale{% endblock %}
+{% block page_title %}Point of Sale{% endblock %}
+
+{% block content %}
+<div class="pos-grid">
+    <!-- Products Section -->
+    <div class="card">
+        <div class="card-header">
+            <h2 class="card-title">
+                <i class="fas fa-shopping-bag"></i> Products
+            </h2>
+            <input type="text" id="searchProduct" class="form-control" placeholder="Search products..." style="max-width: 300px;">
+        </div>
+        
+        <div class="products-grid" id="productsGrid">
+            {% for product in products %}
+            <div class="product-card" onclick="addToCart({{ product.id }}, '{{ product.name }}', {{ product.price }}, {{ product.stock }})">
+                <div class="product-name">{{ product.name }}</div>
+                <div class="product-price">₱{{ "%.2f"|format(product.price) }}</div>
+                <div class="product-stock">Stock: {{ product.stock }}</div>
+            </div>
+            {% endfor %}
+        </div>
+    </div>
+    
+    <!-- Cart Section -->
+    <div class="cart-panel">
+        <h3 style="margin-bottom: 20px; text-align: center;">
+            <i class="fas fa-shopping-cart"></i> Cart
+        </h3>
+        
+        <div id="cartItems"></div>
+        
+        <div class="cart-summary">
+            <div style="display: flex; justify-content: space-between; margin-bottom: 10px; font-size: 18px;">
+                <span>Subtotal:</span>
+                <span id="cartSubtotal">₱0.00</span>
+            </div>
+            <div class="total-amount" id="cartTotal">₱0.00</div>
+        </div>
+        
+        <div class="form-group">
+            <label>Payment Method</label>
+            <select id="paymentMethod" class="form-control" onchange="togglePaymentFields()">
+                <option value="cash">Cash</option>
+                <option value="credit">Credit (Utang)</option>
+            </select>
+        </div>
+        
+        <div id="cashFields">
+            <div class="form-group">
+                <label>Amount Paid</label>
+                <input type="number" id="amountPaid" class="form-control" step="0.01" placeholder="0.00" oninput="calculateChange()">
+            </div>
+            <div class="form-group">
+                <label>Change</label>
+                <input type="text" id="changeAmount" class="form-control" readonly>
+            </div>
+        </div>
+        
+        <div id="creditFields" style="display: none;">
+            <div class="form-group">
+                <label>Customer</label>
+                <select id="customerId" class="form-control">
+                    <option value="">Select Customer</option>
+                    {% for customer in customers %}
+                    <option value="{{ customer.id }}">{{ customer.name }} (Credit: ₱{{ "%.2f"|format(customer.credit_limit - customer.balance) }} available)</option>
+                    {% endfor %}
+                </select>
+            </div>
+        </div>
+        
+        <button class="btn btn-success" onclick="processSale()" style="width: 100%; margin-top: 15px;">
+            <i class="fas fa-check"></i> Complete Sale
+        </button>
+        <button class="btn btn-secondary" onclick="clearCart()" style="width: 100%; margin-top: 10px;">
+            <i class="fas fa-times"></i> Clear Cart
+        </button>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+let cart = [];
+
+function addToCart(id, name, price, stock) {
+    const existingItem = cart.find(item => item.id === id);
+    
+    if (existingItem) {
+        if (existingItem.quantity < stock) {
+            existingItem.quantity++;
+        } else {
+            alert('Insufficient stock!');
+            return;
+        }
+    } else {
+        cart.push({ id, name, price, quantity: 1, stock });
+    }
+    
+    updateCart();
+}
+
+function removeFromCart(id) {
+    cart = cart.filter(item => item.id !== id);
+    updateCart();
+}
+
+function updateQuantity(id, delta) {
+    const item = cart.find(item => item.id === id);
+    if (item) {
+        item.quantity += delta;
+        if (item.quantity <= 0) {
+            removeFromCart(id);
+        } else if (item.quantity > item.stock) {
+            alert('Insufficient stock!');
+            item.quantity = item.stock;
+        }
+        updateCart();
+    }
+}
+
+function updateCart() {
+    const cartItemsDiv = document.getElementById('cartItems');
+    let html = '';
+    let total = 0;
+    
+    cart.forEach(item => {
+        const itemTotal = item.price * item.quantity;
+        total += itemTotal;
+        html += `
+            <div class="cart-item">
+                <div style="flex: 1;">
+                    <div style="font-weight: 600;">${item.name}</div>
+                    <div style="font-size: 12px; color: var(--text-muted);">₱${item.price.toFixed(2)} × ${item.quantity}</div>
+                </div>
+                <div style="display: flex; gap: 10px; align-items: center;">
+                    <button class="btn btn-sm btn-secondary" onclick="updateQuantity(${item.id}, -1)">-</button>
+                    <span style="min-width: 30px; text-align: center;">${item.quantity}</span>
+                    <button class="btn btn-sm btn-secondary" onclick="updateQuantity(${item.id}, 1)">+</button>
+                    <div style="font-weight: 700; min-width: 80px; text-align: right;">₱${itemTotal.toFixed(2)}</div>
+                    <button class="btn btn-sm btn-danger" onclick="removeFromCart(${item.id})"><i class="fas fa-trash"></i></button>
+                </div>
+            </div>
+        `;
+    });
+    
+    if (cart.length === 0) {
+        html = '<div style="text-align: center; padding: 40px; color: var(--text-muted);">Cart is empty</div>';
+    }
+    
+    cartItemsDiv.innerHTML = html;
+    document.getElementById('cartSubtotal').textContent = '₱' + total.toFixed(2);
+    document.getElementById('cartTotal').textContent = '₱' + total.toFixed(2);
+    calculateChange();
+}
+
+function togglePaymentFields() {
+    const method = document.getElementById('paymentMethod').value;
+    document.getElementById('cashFields').style.display = method === 'cash' ? 'block' : 'none';
+    document.getElementById('creditFields').style.display = method === 'credit' ? 'block' : 'none';
+}
+
+function calculateChange() {
+    const total = cart.reduce((sum, item) => sum + (item.price * item.quantity), 0);
+    const paid = parseFloat(document.getElementById('amountPaid').value) || 0;
+    const change = paid - total;
+    document.getElementById('changeAmount').value = change >= 0 ? '₱' + change.toFixed(2) : '₱0.00';
+}
+
+function clearCart() {
+    if (confirm('Clear all items from cart?')) {
+        cart = [];
+        updateCart();
+        document.getElementById('amountPaid').value = '';
+        document.getElementById('changeAmount').value = '';
+    }
+}
+
+async function processSale() {
+    if (cart.length === 0) {
+        alert('Cart is empty!');
+        return;
+    }
+    
+    const paymentMethod = document.getElementById('paymentMethod').value;
+    const total = cart.reduce((sum, item) => sum + (item.price * item.quantity), 0);
+    
+    let saleData = {
+        items: cart,
+        payment_method: paymentMethod
+    };
+    
+    if (paymentMethod === 'cash') {
+        const amountPaid = parseFloat(document.getElementById('amountPaid').value) || 0;
+        if (amountPaid < total) {
+            alert('Insufficient payment!');
+            return;
+        }
+        saleData.amount_paid = amountPaid;
+    } else {
+        const customerId = document.getElementById('customerId').value;
+        if (!customerId) {
+            alert('Please select a customer!');
+            return;
+        }
+        saleData.customer_id = parseInt(customerId);
+        saleData.amount_paid = 0;
+    }
+    
+    try {
+        const response = await fetch('/api/process-sale', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(saleData)
+        });
+        
+        const result = await response.json();
+        
+        if (result.success) {
+            alert(`Sale completed! ${paymentMethod === 'cash' ? 'Change: ₱' + result.change.toFixed(2) : 'Recorded as credit'}`);
+            clearCart();
+            location.reload();
+        } else {
+            alert('Error: ' + result.message);
+        }
+    } catch (error) {
+        alert('Error processing sale: ' + error.message);
+    }
+}
+
+// Search functionality
+document.addEventListener('DOMContentLoaded', function() {
+    document.getElementById('searchProduct').addEventListener('input', function(e) {
+        const search = e.target.value.toLowerCase();
+        const products = document.querySelectorAll('.product-card');
+        products.forEach(product => {
+            const name = product.querySelector('.product-name').textContent.toLowerCase();
+            product.style.display = name.includes(search) ? 'block' : 'none';
+        });
+    });
+});
+</script>
+{% endblock %}
